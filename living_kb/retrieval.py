@@ -10,7 +10,6 @@ from sqlalchemy import text
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from living_kb.config import settings
 from living_kb.sources.embedder import EmbeddingUsage
 
 SPARSE_SQL = """
@@ -27,8 +26,8 @@ DENSE_SQL = """
 SELECT p.id, p.text, a.title, a.url, p.embedding <=> CAST(:vector AS vector) AS distance
 FROM passages AS p
 JOIN articles AS a ON a.id = p.article_id
-ORDER BY p.embedding <=> CAST(:vector AS vector) ASC
-LIMIT :candidate_limit
+ORDER BY p.embedding <=> CAST(:vector AS vector)
+LIMIT :limit
 """
 
 COST_SQL = """
@@ -72,12 +71,15 @@ async def search_sparse(session: AsyncSession, query: str, limit: int) -> list[S
 async def search_dense(
     session: AsyncSession, vector: list[float], limit: int
 ) -> list[SearchResult]:
-    """Use the HNSW cosine index for candidates, then break ties by passage id."""
-    candidate_limit = max(limit, settings.search_dense_candidate_pool)
+    """Use the HNSW cosine index, then break equal distances by passage id.
+
+    HNSW is approximate, so a tie across the limit boundary may not be stable: the index can
+    choose a different equal-distance row set before the Python tie-break runs.
+    """
     rows = (
         await session.execute(
             text(DENSE_SQL),
-            {"vector": json.dumps(vector), "candidate_limit": candidate_limit},
+            {"vector": json.dumps(vector), "limit": limit},
         )
     ).all()
     ordered = sorted(rows, key=lambda row: (float(row.distance), int(row.id)))[:limit]
@@ -85,7 +87,10 @@ async def search_dense(
 
 
 async def record_query_cost(session: AsyncSession, usage: EmbeddingUsage) -> str:
-    """Book one paid query embedding before retrieval runs; tokens remain the source of truth."""
+    """Book one paid query embedding before retrieval runs; tokens remain the source of truth.
+
+    The session is committed so the row is durable before retrieval can fail.
+    """
     call_id = uuid4().hex
     await session.execute(
         text(COST_SQL),

@@ -110,18 +110,23 @@ def _nonblank(query: str) -> str:
     return query
 
 
+SEARCH_MIN_QUERY_CHARS = 1
+SEARCH_DEFAULT_LIMIT = 5
+SEARCH_MIN_LIMIT = 1
+SEARCH_MAX_LIMIT = 25
+
 SearchMode = Literal["sparse", "dense"]
 SearchQuery = Annotated[
     str,
     Query(
-        min_length=settings.search_min_query_chars,
+        min_length=SEARCH_MIN_QUERY_CHARS,
         max_length=settings.search_max_query_chars,
     ),
     AfterValidator(_nonblank),
 ]
 SearchLimit = Annotated[
     int,
-    Query(ge=settings.search_min_limit, le=settings.search_max_limit),
+    Query(ge=SEARCH_MIN_LIMIT, le=SEARCH_MAX_LIMIT),
 ]
 
 
@@ -134,7 +139,7 @@ async def get_query_embedder() -> QueryEmbedder:
 async def search(
     q: SearchQuery,
     mode: SearchMode = "sparse",
-    limit: SearchLimit = settings.search_default_limit,
+    limit: SearchLimit = SEARCH_DEFAULT_LIMIT,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     embedder: QueryEmbedder = Depends(get_query_embedder),  # noqa: B008
 ) -> SearchResponse:
