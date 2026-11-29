@@ -87,17 +87,14 @@ def test_article_ingested_requires_a_sha256_hash() -> None:
         )
 
 
-def test_publication_added_is_a_typed_event() -> None:
+def test_publication_added_carries_only_the_feed_url_and_an_optional_name() -> None:
+    # Contract of #9: the operator sends the feed URL; slug, name and homepage come from
+    # the reviewed publications registry, never from the event.
     publication = PublicationAdded.model_validate(
-        {
-            "slug": "example",
-            "name": "Example Newsletter",
-            "feed_url": "https://www.example.com/feed",
-            "homepage": "https://www.example.com",
-        }
+        {"feed_url": "https://www.example.com/feed", "name": "Typed by the operator"}
     )
+    bare = PublicationAdded.model_validate({"feed_url": "https://www.example.com/feed"})
 
-    assert (publication.slug, str(publication.feed_url)) == (
-        "example",
-        "https://www.example.com/feed",
-    )
+    assert str(publication.feed_url) == "https://www.example.com/feed"
+    assert publication.name == "Typed by the operator"
+    assert bare.name is None

@@ -3,9 +3,16 @@ import subprocess
 import sys
 
 import httpx
+import inngest
+import pytest
 
 from living_kb.config import settings
-from living_kb.inngest_app import HttpxFetcher
+from living_kb.inngest_app import (
+    HttpxFetcher,
+    InngestBatchEventSender,
+    InngestEventIdSender,
+    inngest_client,
+)
 from living_kb.sources.publications import Publication
 
 EXAMPLE = Publication(
@@ -48,6 +55,34 @@ def test_fetcher_keeps_the_final_url_after_a_redirect() -> None:
         "https://www.example.com/p/new",
     ]
     assert (url, html) == ("https://www.example.com/p/new", "<article>a full post</article>")
+
+
+def test_production_senders_pass_real_inngest_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[object] = []
+
+    async def fake_send(events: object) -> list[str]:
+        sent.append(events)
+        return ["evt_1"]
+
+    monkeypatch.setattr(inngest_client, "send", fake_send)
+
+    event_id = asyncio.run(
+        InngestEventIdSender()("kb/publication.added", {"feed_url": "https://example.com/feed"})
+    )
+    batch = [
+        ("kb/article.discovered", {"canonical_id": "a"}),
+        ("kb/article.discovered", {"canonical_id": "b"}),
+    ]
+    asyncio.run(InngestBatchEventSender()(batch))
+
+    assert event_id == "evt_1"
+    assert isinstance(sent[0], inngest.Event)
+    assert sent[0].name == "kb/publication.added"
+    assert isinstance(sent[1], list)
+    assert [event.name for event in sent[1] if isinstance(event, inngest.Event)] == [
+        "kb/article.discovered",
+        "kb/article.discovered",
+    ]
 
 
 def test_importing_the_app_does_not_import_the_paid_sdk() -> None:

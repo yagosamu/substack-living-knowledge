@@ -557,6 +557,29 @@ def test_the_size_cap_accumulates_across_many_small_chunks(
     assert stream.consumed == 2
 
 
+def test_a_streamed_body_is_decoded_without_buffering_it_twice() -> None:
+    html = "<article>fresh from the wire</article>"
+    encoded = html.encode()
+
+    class _FiniteStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield encoded[:12]
+            yield encoded[12:]
+
+        async def aread(self) -> bytes:
+            raise AssertionError("the body was buffered instead of streamed")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return _robots()
+        return httpx.Response(200, stream=_FiniteStream())
+
+    assert _fetch("https://news.example.com/p/streamed", handler) == (
+        "https://news.example.com/p/streamed",
+        html,
+    )
+
+
 def test_a_body_at_the_size_cap_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     html = "<article>exactly at the cap</article>"
     monkeypatch.setattr(settings, "max_article_bytes", len(html.encode()))

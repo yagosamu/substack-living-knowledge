@@ -133,13 +133,14 @@ class HttpxFetcher:
                     current = urljoin(str(response.url), location)
                     continue
 
-                size = 0
+                body = bytearray()
                 async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > settings.max_article_bytes:
+                    body.extend(chunk)
+                    if len(body) > settings.max_article_bytes:
                         raise PermanentError(
                             f"article body from {current} exceeds "
                             f"{settings.max_article_bytes} bytes"
                         )
-                return FetchedPage(url=str(response.url), html=response.text)
+                html = bytes(body).decode(response.encoding or "utf-8", errors="replace")
+                return FetchedPage(url=str(response.url), html=html)
         raise RuntimeError("unreachable redirect loop")
