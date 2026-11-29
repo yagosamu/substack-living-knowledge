@@ -117,8 +117,7 @@ def _default_project_name(root: Path, primary: bool) -> str:
     return f"living-kb-{checkout_slug(root)}-{_path_hash(root)}"
 
 
-def _dotenv_values(root: Path) -> dict[str, str]:
-    path = root / ".env"
+def _read_env_file(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     values: dict[str, str] = {}
@@ -129,6 +128,10 @@ def _dotenv_values(root: Path) -> dict[str, str]:
         key, value = stripped.split("=", 1)
         values[key.strip()] = value.strip().strip('"').strip("'")
     return values
+
+
+def _dotenv_values(root: Path) -> dict[str, str]:
+    return _read_env_file(root / ".env")
 
 
 def explicit_values(root: Path, environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -262,9 +265,24 @@ def database_url_port(database_url: str) -> int:
     return port
 
 
-def assert_database_port_matches_stack(database_url: str, root: Path | None = None) -> None:
+def explicit_database_url(root: Path, environ: Mapping[str, str] | None = None) -> str | None:
+    """Return the URL supplied by the shell or the generated stack env, if any."""
+    environ = os.environ if environ is None else environ
+    if "DATABASE_URL" in environ:
+        return environ["DATABASE_URL"]
+    generated = root / ENV_FILE_NAME
+    if generated.exists():
+        return _read_env_file(generated).get("DATABASE_URL")
+    return None
+
+
+def assert_database_port_matches_stack(
+    database_url: str,
+    root: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> None:
     """Refuse a DATABASE_URL that points at a different checkout's Postgres."""
-    expected_port = build_plan(Path.cwd() if root is None else root).ports["postgres"]
+    expected_port = build_plan(Path.cwd() if root is None else root, environ).ports["postgres"]
     actual_port = database_url_port(database_url)
     if actual_port != expected_port:
         raise ValueError(

@@ -1,3 +1,5 @@
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required; run make start to derive this worktree's project name}
+
 services:
   postgres:
     image: pgvector/pgvector:0.8.6-pg16

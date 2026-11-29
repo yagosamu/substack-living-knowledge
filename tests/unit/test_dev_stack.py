@@ -312,6 +312,24 @@ def test_database_url_port_requires_an_explicit_port() -> None:
         dev_stack.database_url_port("postgresql+asyncpg://u:p@localhost/living_kb")
 
 
+def test_explicit_database_url_prefers_the_shell_environment(tmp_path: Path) -> None:
+    url = "postgresql+asyncpg://u:p@localhost:5433/living_kb"
+    (tmp_path / dev_stack.ENV_FILE_NAME).write_text(f"DATABASE_URL={url}\n", encoding="utf-8")
+
+    assert dev_stack.explicit_database_url(tmp_path, {"DATABASE_URL": "shell-url"}) == "shell-url"
+
+
+def test_explicit_database_url_reads_the_generated_env_file(tmp_path: Path) -> None:
+    url = "postgresql+asyncpg://u:p@localhost:15433/living_kb"
+    (tmp_path / dev_stack.ENV_FILE_NAME).write_text(f"DATABASE_URL={url}\n", encoding="utf-8")
+
+    assert dev_stack.explicit_database_url(tmp_path, {}) == url
+
+
+def test_explicit_database_url_is_none_without_either_source(tmp_path: Path) -> None:
+    assert dev_stack.explicit_database_url(tmp_path, {}) is None
+
+
 @pytest.mark.parametrize("port_name", ("adminer", "inngest", "api"))
 def test_guard_rejects_every_other_derived_port(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, port_name: str
@@ -324,11 +342,44 @@ def test_guard_rejects_every_other_derived_port(
     url = f"postgresql+asyncpg://u:p@localhost:{wrong}/living_kb"
 
     with pytest.raises(ValueError) as error:
-        dev_stack.assert_database_port_matches_stack(url, tmp_path)
+        dev_stack.assert_database_port_matches_stack(url, tmp_path, environ={})
 
     assert f"DATABASE_URL uses port {wrong}" in str(error.value)
     assert f"POSTGRES_PORT={expected}" in str(error.value)
     assert "make start" in str(error.value)
+
+
+def test_guard_rejects_a_port_below_the_derived_postgres_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(dev_stack, "_run_git", _fake_git(tmp_path / ".git", [tmp_path]))
+    monkeypatch.setattr(dev_stack, "_port_is_free", _free)
+    wrong = dev_stack.BASE_PORTS["postgres"] - 1
+    url = f"postgresql+asyncpg://u:p@localhost:{wrong}/living_kb"
+
+    with pytest.raises(ValueError, match=f"DATABASE_URL uses port {wrong}") as error:
+        dev_stack.assert_database_port_matches_stack(url, tmp_path, environ={})
+
+    assert f"POSTGRES_PORT={dev_stack.BASE_PORTS['postgres']}" in str(error.value)
+
+
+def test_guard_refuses_the_main_checkout_port_in_a_linked_worktree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    main = tmp_path / "main"
+    worker = tmp_path / "worker"
+    for path in (main, worker):
+        (path / ".git").mkdir(parents=True)
+    monkeypatch.setattr(dev_stack, "_run_git", _fake_git(main / ".git", [main, worker]))
+    monkeypatch.setattr(dev_stack, "_port_is_free", _free)
+    url = f"postgresql+asyncpg://u:p@localhost:{dev_stack.BASE_PORTS['postgres']}/living_kb"
+
+    with pytest.raises(ValueError, match="DATABASE_URL uses port 5433") as error:
+        dev_stack.assert_database_port_matches_stack(url, worker, environ={})
+
+    expected_port = int(str(error.value).split("POSTGRES_PORT=")[1].split(".")[0])
+    assert expected_port != dev_stack.BASE_PORTS["postgres"]
 
 
 def test_guard_accepts_only_the_derived_postgres_port(
@@ -339,4 +390,4 @@ def test_guard_accepts_only_the_derived_postgres_port(
     monkeypatch.setattr(dev_stack, "_port_is_free", _free)
     url = f"postgresql+asyncpg://u:p@localhost:{dev_stack.BASE_PORTS['postgres']}/living_kb"
 
-    dev_stack.assert_database_port_matches_stack(url, tmp_path)
+    dev_stack.assert_database_port_matches_stack(url, tmp_path, environ={})
