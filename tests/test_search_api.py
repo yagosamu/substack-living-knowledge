@@ -197,7 +197,7 @@ def test_limit_caps_the_number_of_results(embedder: FakeQueryEmbedder) -> None:
     ids=["limit-0", "limit-26", "unknown-mode", "empty", "blank", "missing", "too-long"],
 )
 def test_invalid_requests_are_rejected_before_any_search_or_paid_call(
-    embedder: FakeQueryEmbedder, session_factory: SessionFactory, params: dict[str, object]
+    embedder: FakeQueryEmbedder, session_factory: SessionFactory, params: dict[str, Any]
 ) -> None:
     with TestClient(app) as client:
         response = client.get("/search", params={**params, "mode": params.get("mode", "dense")})
