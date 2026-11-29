@@ -185,7 +185,10 @@ async def ingest_article_function(ctx: inngest.Context) -> dict[str, int]:
 
 
 async def handle_add_publication(
-    ctx: inngest.Context, *, ports: DiscoveryPorts | None = None
+    ctx: inngest.Context,
+    *,
+    ports: DiscoveryPorts | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, int]:
     """Wire the production ports and run the six durable steps for one registration."""
 
@@ -196,7 +199,9 @@ async def handle_add_publication(
         if ports is not None:
             result = await add_publication(runner, event, ports, event_id=str(ctx.event.id))
         else:
-            async with article_fetcher(allowed_publications=publications) as fetcher:
+            async with article_fetcher(
+                allowed_publications=publications, transport=transport
+            ) as fetcher:
                 production_ports = DiscoveryPorts(
                     fetch_feed=fetcher,
                     send_events=InngestBatchEventSender(),

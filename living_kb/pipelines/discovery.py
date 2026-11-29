@@ -94,13 +94,17 @@ def _match_allowlist(feed_url: str, publications: Sequence[Publication]) -> Publ
 
 async def _fetch_entries(url: str, fetch_feed: FetchFeed) -> list[FeedEntryPayload]:
     page = await fetch_feed(url)
+    try:
+        entries = parse_feed(page.html.encode("utf-8"))
+    except ValueError as exc:
+        raise PermanentError(str(exc)) from exc
     return [
         {
             "title": entry.title,
             "url": entry.url,
             "published_at": entry.published_at.isoformat(),
         }
-        for entry in parse_feed(page.html.encode("utf-8"))
+        for entry in entries
     ]
 
 
@@ -260,7 +264,9 @@ async def add_publication(
     choice = await runner.run(
         "match-allowlist", lambda: _match_allowlist(feed_url, ports.publications)
     )
-    entries = await runner.run("fetch-feed", lambda: _fetch_entries(feed_url, ports.fetch_feed))
+    entries = await runner.run(
+        "fetch-feed", lambda: _fetch_entries(choice["feed_url"], ports.fetch_feed)
+    )
     publication_id = await runner.run(
         "upsert-publication", lambda: _upsert_publication(ports.session_factory, choice)
     )
