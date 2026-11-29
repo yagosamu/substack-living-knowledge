@@ -15,15 +15,31 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from living_kb import db as db_module
+from living_kb import dev_stack
 from living_kb.config import settings
 
 SessionFactory = async_sessionmaker[AsyncSession]
 ZERO_VECTOR = "[" + ",".join("0" for _ in range(settings.embedding_dimensions)) + "]"
-ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ALEMBIC_INI = REPO_ROOT / "alembic.ini"
 TEST_DATABASE_SUFFIX = "_test"
 RESET_STATEMENT = (
     "TRUNCATE TABLE costs, passages, jobs, articles, publications RESTART IDENTITY CASCADE"
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Refuse a URL pointing at another stack's Postgres before any database is touched."""
+    try:
+        database_url = dev_stack.explicit_database_url(REPO_ROOT)
+        if database_url is None:
+            raise ValueError(
+                "DATABASE_URL is not set; run make start (or make test) so this "
+                "worktree's derived URL is exported."
+            )
+        dev_stack.assert_database_port_matches_stack(database_url, REPO_ROOT)
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from error
 
 
 def database_name(database_url: str) -> str:
