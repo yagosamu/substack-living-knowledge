@@ -31,3 +31,19 @@ The USD estimate is still computed where the provider response is available: the
 - Unlinked cost rows without a `call_id` remain unrestricted, because the unique index ignores nulls.
 - The pricing formula lives in the embedder and is covered by a six-decimal test; wiring tests prove the production adapter passes a non-default model and the configured price through.
 - **Accepted gap: paid calls that never reach `persist` are not recorded.** Cost rows are written in `persist`, so two narrow cases book less than was paid. In the first, the provider is paid but the process dies before the engine journals the `embed` result: the retry pays again under a new `call_id`, and only that second call is recorded. In the second, `persist` fails permanently after a paid `embed`, and nothing is recorded. Closing the gap would mean writing the cost row inside the `embed` step itself, and linking it to the article later. That gives `embed` a database side effect and leaves cost rows briefly unlinked. Both cases need a failure inside a millisecond-scale window, and each costs cents, so the gap was accepted deliberately (decision of 2026-11-28, after the PR #35 review) rather than fixed.
+
+## Amendment — D7 cost precision (2026-11-29)
+
+### Context
+
+Dense search embeds the query, so it is a paid call even though no article is involved. A single short query can cost less than `NUMERIC(12, 6)` can represent: the estimate rounds to `0.000000` while the provider still reports non-zero prompt tokens. Publishing that rounded value as the cost would make the ledger understate spend, which contradicts this ADR's purpose.
+
+### Decision
+
+Keep `costs.estimated_usd NUMERIC(12, 6)` unchanged. Every dense search writes one row before retrieval runs, with its own `call_id`, `article_id` NULL, the model, the reported input tokens, zero output tokens and the embedder's `estimated_usd`. **`costs.input_tokens` is the source of truth**: any cost report computes dollars as tokens times the model's price at report time. This is decision D7 from issue #10; it needs no new ADR.
+
+### Consequences
+
+- The ledger stays truthful about paid calls, and a future report can re-price old queries without a migration.
+- A report that sums `estimated_usd` alone will show zero for sub-microdollar queries; that is a reporting bug, not a ledger bug.
+- Query rows are distinguishable from ingestion rows by `article_id IS NULL`, and each has a unique `call_id` like every other paid call.
