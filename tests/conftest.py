@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from living_kb import db as db_module
+from living_kb import dev_stack
 from living_kb.config import settings
 
 SessionFactory = async_sessionmaker[AsyncSession]
@@ -24,6 +25,14 @@ TEST_DATABASE_SUFFIX = "_test"
 RESET_STATEMENT = (
     "TRUNCATE TABLE costs, passages, jobs, articles, publications RESTART IDENTITY CASCADE"
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Refuse a URL pointing at another stack's Postgres before any database is touched."""
+    try:
+        dev_stack.assert_database_port_matches_stack(settings.database_url)
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from error
 
 
 def database_name(database_url: str) -> str:

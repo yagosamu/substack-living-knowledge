@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 PORT_NAMES = ("postgres", "adminer", "inngest", "api")
 BASE_PORTS = {"postgres": 5433, "adminer": 8081, "inngest": 8288, "api": 8000}
@@ -249,6 +249,29 @@ def build_plan(root: Path, environ: Mapping[str, str] | None = None) -> StackPla
 def write_env_file(plan: StackPlan, path: Path) -> None:
     lines = [f"{key}={shlex.quote(value)}" for key, value in plan.env().items()]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def database_url_port(database_url: str) -> int:
+    """Return the explicit port of a database URL."""
+    try:
+        port = urlsplit(database_url).port
+    except ValueError as error:
+        raise ValueError(f"DATABASE_URL has an invalid port: {error}") from error
+    if port is None:
+        raise ValueError("DATABASE_URL must include an explicit port")
+    return port
+
+
+def assert_database_port_matches_stack(database_url: str, root: Path | None = None) -> None:
+    """Refuse a DATABASE_URL that points at a different checkout's Postgres."""
+    expected_port = build_plan(Path.cwd() if root is None else root).ports["postgres"]
+    actual_port = database_url_port(database_url)
+    if actual_port != expected_port:
+        raise ValueError(
+            f"DATABASE_URL uses port {actual_port}, but this worktree derives "
+            f"POSTGRES_PORT={expected_port}. Run make start (or make test) so the "
+            "suite uses this worktree's Postgres."
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

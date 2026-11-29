@@ -305,3 +305,38 @@ def test_dev_base_ports_match_the_spec_defaults(
     assert config.adminer_port == dev_stack.BASE_PORTS["adminer"]
     assert config.inngest_port == dev_stack.BASE_PORTS["inngest"]
     assert config.api_port == dev_stack.BASE_PORTS["api"]
+
+
+def test_database_url_port_requires_an_explicit_port() -> None:
+    with pytest.raises(ValueError, match="must include an explicit port"):
+        dev_stack.database_url_port("postgresql+asyncpg://u:p@localhost/living_kb")
+
+
+@pytest.mark.parametrize("port_name", ("adminer", "inngest", "api"))
+def test_guard_rejects_every_other_derived_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, port_name: str
+) -> None:
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(dev_stack, "_run_git", _fake_git(tmp_path / ".git", [tmp_path]))
+    monkeypatch.setattr(dev_stack, "_port_is_free", _free)
+    expected = dev_stack.BASE_PORTS["postgres"]
+    wrong = dev_stack.BASE_PORTS[port_name]
+    url = f"postgresql+asyncpg://u:p@localhost:{wrong}/living_kb"
+
+    with pytest.raises(ValueError) as error:
+        dev_stack.assert_database_port_matches_stack(url, tmp_path)
+
+    assert f"DATABASE_URL uses port {wrong}" in str(error.value)
+    assert f"POSTGRES_PORT={expected}" in str(error.value)
+    assert "make start" in str(error.value)
+
+
+def test_guard_accepts_only_the_derived_postgres_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(dev_stack, "_run_git", _fake_git(tmp_path / ".git", [tmp_path]))
+    monkeypatch.setattr(dev_stack, "_port_is_free", _free)
+    url = f"postgresql+asyncpg://u:p@localhost:{dev_stack.BASE_PORTS['postgres']}/living_kb"
+
+    dev_stack.assert_database_port_matches_stack(url, tmp_path)
