@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic feed for discovery tests: seven items in deliberately shuffled order. -->
+<rss version="2.0"><channel>
+<title>Example Newsletter</title>
+<link>https://www.example.com</link>
+<item><title>Post Three</title><link>https://www.example.com/p/post-three</link><pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post Seven</title><link>https://www.example.com/p/post-seven</link><pubDate>Sat, 07 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post One</title><link>https://www.example.com/p/post-one</link><pubDate>Sun, 01 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post Five</title><link>https://www.example.com/p/post-five</link><pubDate>Thu, 05 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post Two</title><link>https://www.example.com/p/post-two</link><pubDate>Mon, 02 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post Six</title><link>https://www.example.com/p/post-six</link><pubDate>Fri, 06 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><title>Post Four</title><link>https://www.example.com/p/post-four</link><pubDate>Wed, 04 Nov 2026 09:00:00 GMT</pubDate></item>
+</channel></rss>
