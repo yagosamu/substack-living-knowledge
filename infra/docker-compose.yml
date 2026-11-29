@@ -1,3 +1,5 @@
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required; run make start to derive this worktree's project name}
+
 services:
   postgres:
     image: pgvector/pgvector:0.8.6-pg16
@@ -6,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-living_kb_pw}
       POSTGRES_DB: ${POSTGRES_DB:-living_kb}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "${POSTGRES_PORT:?POSTGRES_PORT is required; run make start to derive this worktree's ports}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +20,7 @@ services:
   adminer:
     image: adminer:6.3.0
     ports:
-      - "${ADMINER_PORT:-8081}:8080"
+      - "${ADMINER_PORT:?ADMINER_PORT is required; run make start to derive this worktree's ports}:8080"
     depends_on:
       - postgres
 
@@ -29,9 +31,9 @@ services:
       - dev
       - --no-discovery
       - -u
-      - host.docker.internal:${API_PORT:-8000}/api/inngest
+      - "host.docker.internal:${API_PORT:?API_PORT is required; run make start to derive this worktree's ports}/api/inngest"
     ports:
-      - "${INNGEST_PORT:-8288}:8288"
+      - "${INNGEST_PORT:?INNGEST_PORT is required; run make start to derive this worktree's ports}:8288"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
