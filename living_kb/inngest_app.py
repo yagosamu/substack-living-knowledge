@@ -10,10 +10,12 @@ from typing import Any, cast
 import httpx
 import inngest
 
+from living_kb import db
 from living_kb.config import settings
 from living_kb.db import SessionFactory
 from living_kb.durable import StepRunner, run_durable
-from living_kb.events import ARTICLE_DISCOVERED
+from living_kb.events import ARTICLE_DISCOVERED, PUBLICATION_ADDED
+from living_kb.pipelines.discovery import DiscoveryPorts, add_publication, validate_event
 from living_kb.pipelines.ingest import IngestPorts, ingest_article
 from living_kb.sources.embedder import EmbeddedTexts, EmbeddingClient, OpenAIEmbedder
 from living_kb.sources.fetcher import HttpxFetcher as HttpxFetcher
@@ -85,8 +87,27 @@ class LazyEmbedder:
 class InngestEventSender:
     """Send an announcement through the same Inngest client that serves the function."""
 
-    async def __call__(self, name: str, data: dict[str, object]) -> None:
-        await inngest_client.send(cast("inngest.Event", {"name": name, "data": data}))
+    async def __call__(self, name: str, data: dict[str, Any]) -> None:
+        await inngest_client.send(inngest.Event(name=name, data=data))
+
+
+class InngestBatchEventSender:
+    """Send a whole discovery fan-out through one event-API call."""
+
+    async def __call__(self, events: list[tuple[str, dict[str, Any]]]) -> None:
+        if not events:
+            return
+        await inngest_client.send([inngest.Event(name=name, data=data) for name, data in events])
+
+
+class InngestEventIdSender:
+    """Send one event and return its id for the API's immediate acknowledgement."""
+
+    async def __call__(self, name: str, data: dict[str, Any]) -> str:
+        event_ids = await inngest_client.send(inngest.Event(name=name, data=data))
+        if not event_ids:
+            raise RuntimeError("Inngest returned no event id")
+        return event_ids[0]
 
 
 async def demo_pipeline(runner: StepRunner, *, name: str) -> dict[str, str]:
@@ -163,4 +184,49 @@ async def ingest_article_function(ctx: inngest.Context) -> dict[str, int]:
     return await handle_ingest_article(ctx)
 
 
-functions: list[inngest.Function[Any]] = [demo_durable, ingest_article_function]
+async def handle_add_publication(
+    ctx: inngest.Context, *, ports: DiscoveryPorts | None = None
+) -> dict[str, int]:
+    """Wire the production ports and run the six durable steps for one registration."""
+
+    async def pipeline(runner: StepRunner) -> dict[str, int]:
+        logger.info("add-publication started", extra={"event_id": str(ctx.event.id)})
+        event = cast("dict[str, object]", dict(ctx.event.data))
+        validate_event(event)
+        if ports is not None:
+            result = await add_publication(runner, event, ports, event_id=str(ctx.event.id))
+        else:
+            async with article_fetcher(allowed_publications=publications) as fetcher:
+                production_ports = DiscoveryPorts(
+                    fetch_feed=fetcher,
+                    send_events=InngestBatchEventSender(),
+                    session_factory=db.SessionFactory,
+                    publications=publications,
+                )
+                result = await add_publication(
+                    runner, event, production_ports, event_id=str(ctx.event.id)
+                )
+        logger.info(
+            "add-publication completed",
+            extra={"event_id": str(ctx.event.id), "result": result},
+        )
+        return result
+
+    return await run_durable(ctx, pipeline, function_name="add-publication")
+
+
+@inngest_client.create_function(
+    fn_id="add-publication",
+    trigger=inngest.TriggerEvent(event=PUBLICATION_ADDED),
+    retries=settings.step_retries,
+)
+async def add_publication_function(ctx: inngest.Context) -> dict[str, int]:
+    """Let the production entry point translate permanent failures anywhere in the run."""
+    return await handle_add_publication(ctx)
+
+
+functions: list[inngest.Function[Any]] = [
+    demo_durable,
+    ingest_article_function,
+    add_publication_function,
+]

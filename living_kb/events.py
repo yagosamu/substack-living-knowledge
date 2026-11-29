@@ -15,12 +15,10 @@ DiscoveryVia = Literal["rss", "manual"]
 
 
 class PublicationAdded(BaseModel):
-    """A reviewed addition to the publications allowlist."""
+    """A request to discover a feed; the registry supplies slug, name and homepage."""
 
-    slug: str = Field(min_length=1)
-    name: str = Field(min_length=1)
     feed_url: HttpUrl
-    homepage: HttpUrl
+    name: str | None = None
 
 
 class ArticleDiscovered(BaseModel):
