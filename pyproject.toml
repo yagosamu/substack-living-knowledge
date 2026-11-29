@@ -42,6 +42,10 @@ strict = true
 files = ["living_kb", "tests"]
 mypy_path = "stubs"
 
+[[tool.mypy.overrides]]
+module = "test_search_api"
+disable_error_code = ["dict-item"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 10

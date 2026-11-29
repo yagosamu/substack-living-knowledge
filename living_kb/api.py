@@ -3,23 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol, TypedDict
 from urllib.parse import urlsplit
 
 import httpx
 import inngest.fast_api
-from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, HttpUrl
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import AfterValidator, BaseModel, HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from living_kb.config import settings
 from living_kb.db import get_session
 from living_kb.events import PUBLICATION_ADDED
 from living_kb.health import HealthResponse, Probe, build_health
-from living_kb.inngest_app import InngestEventIdSender, inngest_client
+from living_kb.inngest_app import InngestEventIdSender, LazyEmbedder, inngest_client
 from living_kb.inngest_app import functions as inngest_functions
 from living_kb.inngest_app import publications as registry_publications
 from living_kb.logging import configure_logging
+from living_kb.retrieval import SearchResult, record_query_cost, search_dense, search_sparse
+from living_kb.sources.embedder import EmbeddedTexts
 from living_kb.sources.publications import Publication, find_publication
 
 configure_logging()
@@ -91,3 +93,60 @@ async def health(
 ) -> HealthResponse:
     """Report dependencies and table counts without raising on outages."""
     return await build_health(session, probe)
+
+
+class QueryEmbedder(Protocol):
+    async def __call__(self, texts: list[str]) -> EmbeddedTexts: ...
+
+
+class SearchResponse(TypedDict):
+    mode: Literal["sparse", "dense"]
+    results: list[SearchResult]
+
+
+def _nonblank(query: str) -> str:
+    if not query.strip():
+        raise ValueError("query must not be blank")
+    return query
+
+
+SearchMode = Literal["sparse", "dense"]
+SearchQuery = Annotated[
+    str,
+    Query(
+        min_length=settings.search_min_query_chars,
+        max_length=settings.search_max_query_chars,
+    ),
+    AfterValidator(_nonblank),
+]
+SearchLimit = Annotated[
+    int,
+    Query(ge=settings.search_min_limit, le=settings.search_max_limit),
+]
+
+
+async def get_query_embedder() -> QueryEmbedder:
+    """Use the same lazy OpenAI embedder port as the ingest pipeline."""
+    return LazyEmbedder()
+
+
+@app.get("/search")
+async def search(
+    q: SearchQuery,
+    mode: SearchMode = "sparse",
+    limit: SearchLimit = settings.search_default_limit,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    embedder: QueryEmbedder = Depends(get_query_embedder),  # noqa: B008
+) -> SearchResponse:
+    """Return passages ranked by full-text ranking or cosine similarity, best first."""
+    if mode == "sparse":
+        return {"mode": mode, "results": await search_sparse(session, q, limit)}
+
+    try:
+        embedded = await embedder([q])
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="embedding provider unavailable") from exc
+    await record_query_cost(session, embedded["usage"])
+    vector = embedded["vectors"][0]
+    results = await search_dense(session, vector, limit)
+    return {"mode": mode, "results": results}

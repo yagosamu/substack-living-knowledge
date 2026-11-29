@@ -64,6 +64,13 @@ class Settings(BaseSettings):
 
     health_check_timeout_seconds: float = 2.0
 
+    search_min_query_chars: int = 1
+    search_max_query_chars: int = 500
+    search_default_limit: int = 5
+    search_min_limit: int = 1
+    search_max_limit: int = 25
+    search_dense_candidate_pool: int = 100
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
