@@ -64,6 +64,8 @@ class Settings(BaseSettings):
 
     health_check_timeout_seconds: float = 2.0
 
+    search_max_query_chars: int = 500
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

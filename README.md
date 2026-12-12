@@ -30,6 +30,10 @@ make start
 
 Never call `docker compose` directly. The Compose file requires this worktree's derived project name and ports with no fallback, so a bare invocation fails with a pointer to `make start` instead of silently landing in project `infra` or binding the main checkout's ports and sharing its Postgres. Always go through `make start`, `make stop`, `make reset` or `make test`, which source `.dev-stack.env` and pass the derived values.
 
+### Search
+
+`GET /search?q=durable%20checkpoints&mode=sparse|dense&limit=5` returns passage text, article title, article URL and a score, best first: `sparse` is Postgres full-text ranking over the generated tsvector, and `dense` embeds the query and orders by pgvector cosine distance.
+
 ### Tests
 
 Run the full suite with `make test` (or `uv run pytest`) while the Postgres service from `make start` is running. Before any database connection, the suite requires `DATABASE_URL` from the shell or the generated `.dev-stack.env` — it never falls back to the 5433 default in `Settings` — and checks that its port equals this worktree's derived `POSTGRES_PORT`, refusing to run with a clear error otherwise. Integration tests use a dedicated database on the same Postgres server: the database in `DATABASE_URL` has `_test` appended (`living_kb` → `living_kb_test`). The suite creates that database when missing, applies all migrations to it before the first integration test, and truncates only it between tests. FastAPI requests in the suite use the same test database, so no test writes to development data.
