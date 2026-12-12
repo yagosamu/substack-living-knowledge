@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     publications_registry_path: str = "publications.yaml"
 
     health_check_timeout_seconds: float = 2.0
+    inngest_api_timeout_seconds: float = 2.0
 
     search_max_query_chars: int = 500
 

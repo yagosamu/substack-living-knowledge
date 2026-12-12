@@ -35,3 +35,4 @@ def test_spec_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert config.api_port == 8000
     assert config.publications_registry_path == "publications.yaml"
     assert config.health_check_timeout_seconds == 2.0
+    assert config.inngest_api_timeout_seconds == 2.0
