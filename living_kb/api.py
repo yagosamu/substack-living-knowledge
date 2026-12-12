@@ -19,6 +19,11 @@ from living_kb.health import HealthResponse, Probe, build_health
 from living_kb.inngest_app import InngestEventIdSender, LazyEmbedder, inngest_client
 from living_kb.inngest_app import functions as inngest_functions
 from living_kb.inngest_app import publications as registry_publications
+from living_kb.jobs import (
+    InngestRunStatusClient,
+    RunStatusClient,
+    read_job_progress,
+)
 from living_kb.logging import configure_logging
 from living_kb.retrieval import SearchResult, record_query_cost, search_dense, search_sparse
 from living_kb.sources.embedder import EmbeddedTexts
@@ -48,6 +53,17 @@ class PublicationResponse(BaseModel):
     status: Literal["queued"] = "queued"
 
 
+class JobResponse(BaseModel):
+    event_id: str
+    kind: str
+    status: str
+    total: int
+    done: int
+    run_status: str | None
+    failures: list[Any]
+    trace_url: str
+
+
 class EventSender(Protocol):
     async def __call__(self, name: str, data: dict[str, Any]) -> str: ...
 
@@ -60,6 +76,11 @@ async def get_event_sender() -> EventSender:
 def get_publications() -> Sequence[Publication]:
     """Use the same reviewed allowlist that the discovery pipeline uses."""
     return registry_publications
+
+
+def get_run_status_client() -> RunStatusClient:
+    """Use Inngest's event-runs endpoint for live orchestrator status."""
+    return InngestRunStatusClient()
 
 
 @app.post("/publications", response_model=PublicationResponse, status_code=202)
@@ -82,6 +103,39 @@ async def register_publication(
     event_id = await sender(PUBLICATION_ADDED, data)
     return PublicationResponse(
         event_id=event_id,
+        trace_url=f"{settings.inngest_base_url}/runs?event_id={event_id}",
+    )
+
+
+@app.get("/jobs/{event_id}", response_model=JobResponse)
+async def job_progress(
+    event_id: str,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    run_status_client: RunStatusClient = Depends(get_run_status_client),  # noqa: B008
+) -> JobResponse:
+    """Merge read-repaired database progress with the triggering Inngest run."""
+    try:
+        run = await run_status_client(event_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Inngest run status unavailable") from exc
+
+    job = await read_job_progress(session, event_id)
+    if job is None:
+        if run is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        job = {
+            "kind": "discovery",
+            "status": "completed" if run["status"] == "Completed" else "pending",
+            "total": 0,
+            "done": 0,
+        }
+
+    failures = [run.get("output")] if run is not None and run["status"] == "Failed" else []
+    return JobResponse(
+        event_id=event_id,
+        **job,
+        run_status=run["status"] if run is not None else None,
+        failures=failures,
         trace_url=f"{settings.inngest_base_url}/runs?event_id={event_id}",
     )
 
