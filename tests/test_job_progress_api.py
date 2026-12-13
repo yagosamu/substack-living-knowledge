@@ -183,7 +183,7 @@ def test_an_event_known_only_to_inngest_still_returns_run_status(
     assert response.status_code == 200
     assert response.json() == {
         "event_id": EVENT_ID,
-        "kind": "discovery",
+        "kind": "backfill",
         "status": "completed",
         "total": 0,
         "done": 0,

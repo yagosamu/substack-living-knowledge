@@ -109,7 +109,7 @@ def event(publication_id: int) -> dict[str, object]:
         "url": ARTICLE_URL,
         "title": "costs (feed title)",
         "published_at": "2026-11-20T08:00:00+00:00",
-        "via": "rss",
+        "via": "backfill",
     }
 
 

@@ -112,5 +112,5 @@ def test_a_replaced_duplicate_keeps_its_own_date_when_taking_the_newest(
 
     assert [
         str(data["canonical_id"]).removeprefix("pub:example:") for _, data in sender.calls[0]
-    ] == ["post-f", "post-e", "post-d", "post-c", "post-b"]
-    assert result == {"considered": 5, "emitted": 5}
+    ] == ["post-f", "post-e", "post-d", "post-c", "post-b", "post-g"]
+    assert result == {"considered": 6, "emitted": 6}

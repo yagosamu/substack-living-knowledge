@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     embedding_price_per_million_tokens: float = 0.02
     openai_api_key: str | None = None
 
-    discovery_limit: int = 5
+    backfill_batch_size: int = 50
     request_timeout_seconds: int = 15
     max_redirects: int = 5
     max_article_bytes: int = 5_242_880

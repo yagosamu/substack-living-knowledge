@@ -59,7 +59,7 @@ class JobProgress(TypedDict):
 
 
 async def read_job_progress(session: AsyncSession, event_id: str) -> JobProgress | None:
-    """Recount stored articles, cap progress and persist the repaired job atomically."""
+    """Recount articles written since the job, cap progress and persist it atomically."""
     async with session.begin():
         result = await session.execute(
             text(
@@ -69,7 +69,8 @@ async def read_job_progress(session: AsyncSession, event_id: str) -> JobProgress
                         event_id,
                         LEAST(
                             (SELECT count(*) FROM articles
-                             WHERE publication_id = jobs.publication_id),
+                             WHERE publication_id = jobs.publication_id
+                               AND created_at >= jobs.created_at),
                             total
                         ) AS calculated_done
                     FROM jobs

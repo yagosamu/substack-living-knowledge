@@ -124,7 +124,7 @@ async def job_progress(
         if run is None:
             raise HTTPException(status_code=404, detail="job not found")
         job = {
-            "kind": "discovery",
+            "kind": "backfill",
             "status": "completed" if run["status"] == "Completed" else "pending",
             "total": 0,
             "done": 0,

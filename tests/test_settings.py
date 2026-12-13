@@ -17,7 +17,7 @@ def test_spec_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert config.embedding_dimensions == 1536
     assert config.embedding_batch_size == 96
     assert config.embedding_price_per_million_tokens == 0.02
-    assert config.discovery_limit == 5
+    assert config.backfill_batch_size == 50
     assert config.request_timeout_seconds == 15
     assert config.max_redirects == 5
     assert config.max_article_bytes == 5_242_880

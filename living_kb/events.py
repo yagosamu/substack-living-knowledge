@@ -11,7 +11,7 @@ PUBLICATION_ADDED = "kb/publication.added"
 ARTICLE_DISCOVERED = "kb/article.discovered"
 ARTICLE_INGESTED = "kb/article.ingested"
 
-DiscoveryVia = Literal["rss", "manual"]
+DiscoveryVia = Literal["backfill", "manual"]
 
 
 class PublicationAdded(BaseModel):
