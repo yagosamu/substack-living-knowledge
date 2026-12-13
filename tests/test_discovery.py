@@ -31,7 +31,15 @@ EXAMPLE = Publication(
     feed_url=FEED_URL,
     homepage="https://www.example.com",
 )
-NEWEST_FIVE = ["post-seven", "post-six", "post-five", "post-four", "post-three"]
+ALL_SEVEN = [
+    "post-seven",
+    "post-six",
+    "post-five",
+    "post-four",
+    "post-three",
+    "post-two",
+    "post-one",
+]
 
 
 class FakeFetcher:
@@ -91,7 +99,7 @@ def harness(session_factory: SessionFactory, clean_db: None) -> Harness:
 
 
 @pytest.mark.integration
-def test_first_registration_stores_the_publication_and_announces_the_newest_five_in_one_batch(
+def test_first_registration_stores_the_publication_and_announces_every_entry_in_one_batch(
     harness: Harness, session_factory: SessionFactory
 ) -> None:
     result = asyncio.run(JournalRunner().execute(harness.pipeline(harness.event())))
@@ -103,7 +111,7 @@ def test_first_registration_stores_the_publication_and_announces_the_newest_five
     assert (publication.feed_url, publication.homepage) == (FEED_URL, "https://www.example.com")
 
     (batch,) = harness.sender.calls
-    assert _slugs(batch) == NEWEST_FIVE
+    assert _slugs(batch) == ALL_SEVEN
     name, first = batch[0]
     assert name == "kb/article.discovered"
     assert first == {
@@ -112,7 +120,7 @@ def test_first_registration_stores_the_publication_and_announces_the_newest_five
         "url": "https://www.example.com/p/post-seven",
         "title": "Post Seven",
         "published_at": "2026-11-07T09:00:00Z",
-        "via": "rss",
+        "via": "backfill",
     }
 
     (job,) = asyncio.run(
@@ -120,11 +128,11 @@ def test_first_registration_stores_the_publication_and_announces_the_newest_five
     )
     assert (job.event_id, job.kind, job.total, job.publication_id) == (
         EVENT_ID,
-        "discovery",
-        5,
+        "backfill",
+        7,
         publication.id,
     )
-    assert result == {"considered": 5, "emitted": 5}
+    assert result == {"considered": 7, "emitted": 7}
 
 
 async def _store_articles(session_factory: SessionFactory, slugs: list[str]) -> None:
@@ -158,8 +166,14 @@ def test_re_registering_announces_only_the_articles_not_yet_stored(
         JournalRunner().execute(harness.pipeline(harness.event(), event_id="01KSECONDEVENT"))
     )
 
-    assert _slugs(harness.sender.calls[-1]) == ["post-seven", "post-five", "post-three"]
-    assert result == {"considered": 5, "emitted": 3}
+    assert _slugs(harness.sender.calls[-1]) == [
+        "post-seven",
+        "post-five",
+        "post-three",
+        "post-two",
+        "post-one",
+    ]
+    assert result == {"considered": 7, "emitted": 5}
 
 
 @pytest.mark.integration
@@ -168,7 +182,7 @@ def test_re_registering_with_everything_stored_sends_nothing_at_all(
 ) -> None:
     # An empty batch is still a network call to the event API: skip it entirely.
     asyncio.run(JournalRunner().execute(harness.pipeline(harness.event())))
-    asyncio.run(_store_articles(session_factory, NEWEST_FIVE))
+    asyncio.run(_store_articles(session_factory, ALL_SEVEN))
     sends_before = len(harness.sender.calls)
 
     result = asyncio.run(
@@ -176,7 +190,7 @@ def test_re_registering_with_everything_stored_sends_nothing_at_all(
     )
 
     assert len(harness.sender.calls) == sends_before
-    assert result == {"considered": 5, "emitted": 0}
+    assert result == {"considered": 7, "emitted": 0}
 
 
 @pytest.mark.integration
@@ -204,9 +218,7 @@ def _rss(*items: tuple[str, str, str]) -> str:
 
 
 @pytest.mark.integration
-def test_a_feed_with_fewer_items_than_the_limit_considers_them_all(
-    harness: Harness, session_factory: SessionFactory
-) -> None:
+def test_a_two_entry_feed_considers_both(harness: Harness, session_factory: SessionFactory) -> None:
     harness.fetcher.pages[FEED_URL] = _rss(
         ("Only One", "https://www.example.com/p/only-one", "Mon, 02 Nov 2026 09:00:00 GMT"),
         ("Only Two", "https://www.example.com/p/only-two", "Tue, 03 Nov 2026 09:00:00 GMT"),
@@ -220,11 +232,11 @@ def test_a_feed_with_fewer_items_than_the_limit_considers_them_all(
 
 
 @pytest.mark.integration
-def test_unusable_feed_entries_are_dropped_before_taking_the_newest_n(
+def test_unusable_feed_entries_are_dropped_and_every_usable_one_is_announced(
     harness: Harness,
 ) -> None:
     # Newest first: an off-allowlist link, a link with no post slug, and a tracking-param
-    # duplicate of a real post. None of them counts towards the limit of five.
+    # duplicate of a real post. None of them is announced.
     harness.fetcher.pages[FEED_URL] = _rss(
         ("Elsewhere", "https://other.example.io/p/elsewhere", "Sun, 15 Nov 2026 09:00:00 GMT"),
         ("Homepage", "https://www.example.com/", "Sat, 14 Nov 2026 09:00:00 GMT"),
@@ -239,8 +251,15 @@ def test_unusable_feed_entries_are_dropped_before_taking_the_newest_n(
 
     result = asyncio.run(JournalRunner().execute(harness.pipeline(harness.event())))
 
-    assert _slugs(harness.sender.calls[0]) == ["post-g", "post-f", "post-e", "post-d", "post-c"]
-    assert result == {"considered": 5, "emitted": 5}
+    assert _slugs(harness.sender.calls[0]) == [
+        "post-g",
+        "post-f",
+        "post-e",
+        "post-d",
+        "post-c",
+        "post-b",
+    ]
+    assert result == {"considered": 6, "emitted": 6}
 
 
 @pytest.mark.integration
@@ -273,7 +292,7 @@ def test_record_job_dying_after_its_commit_is_safe_to_retry(
     asyncio.run(runner.execute(harness.pipeline(harness.event())))
 
     assert asyncio.run(_rows(session_factory, "SELECT event_id, total FROM jobs")) == [
-        (EVENT_ID, 5)
+        (EVENT_ID, 7)
     ]
     assert len(harness.sender.calls) == 1
 
@@ -405,4 +424,4 @@ def test_a_heavy_feed_never_puts_its_raw_xml_in_the_journal(harness: Harness) ->
         JournalRunner(max_output_bytes=50_000).execute(harness.pipeline(harness.event()))
     )
 
-    assert result == {"considered": 5, "emitted": 5}
+    assert result == {"considered": 7, "emitted": 7}

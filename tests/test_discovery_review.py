@@ -191,10 +191,10 @@ def test_re_registration_refreshes_registry_fields_and_reactivates_the_publicati
 
 
 @pytest.mark.integration
-def test_the_configured_limit_is_used_not_a_hard_coded_five(
+def test_announcements_are_sent_in_batches_of_the_configured_size_with_the_partial_last(
     session_factory: SessionFactory, clean_db: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "discovery_limit", 3)
+    monkeypatch.setattr(settings, "backfill_batch_size", 2)
     feed = _rss(
         ("E", "https://www.example.com/p/e", "Fri, 13 Nov 2026 09:00:00 GMT"),
         ("D", "https://www.example.com/p/d", "Thu, 12 Nov 2026 09:00:00 GMT"),
@@ -205,10 +205,11 @@ def test_the_configured_limit_is_used_not_a_hard_coded_five(
 
     result, sender, _ = _run(session_factory, feed, event_id="01KLIMIT")
 
-    assert result == {"considered": 3, "emitted": 3}
+    assert result == {"considered": 5, "emitted": 5}
     assert [
-        str(data["canonical_id"]).removeprefix("pub:example:") for _, data in sender.calls[0]
-    ] == ["e", "d", "c"]
+        [str(data["canonical_id"]).removeprefix("pub:example:") for _, data in batch]
+        for batch in sender.calls
+    ] == [["e", "d"], ["c", "b"], ["a"]]
 
 
 @pytest.mark.integration
@@ -257,7 +258,7 @@ def test_a_non_ascii_title_survives_the_feed_encoding(
 
 
 @pytest.mark.integration
-def test_the_job_is_recorded_as_pending_with_the_considered_total(
+def test_the_job_is_recorded_as_a_pending_backfill_with_the_announced_total(
     session_factory: SessionFactory, clean_db: None
 ) -> None:
     feed = _rss(
@@ -268,7 +269,7 @@ def test_the_job_is_recorded_as_pending_with_the_considered_total(
     _run(session_factory, feed, event_id="01KJOBSTATUS")
 
     assert asyncio.run(_rows(session_factory, "SELECT status, total, kind FROM jobs")) == [
-        ("pending", 2, "discovery")
+        ("pending", 2, "backfill")
     ]
 
 
@@ -288,8 +289,8 @@ def test_a_clean_duplicate_wins_even_when_the_tracked_one_is_processed_last(
 
     result, sender, _ = _run(session_factory, feed, event_id="01KDEDUPE")
 
-    assert result == {"considered": 5, "emitted": 5}
+    assert result == {"considered": 6, "emitted": 6}
     assert [
         str(data["canonical_id"]).removeprefix("pub:example:") for _, data in sender.calls[0]
-    ] == ["post-g", "e", "d", "c", "b"]
+    ] == ["post-g", "e", "d", "c", "b", "a"]
     assert all("utm" not in str(data["url"]) for _, data in sender.calls[0])

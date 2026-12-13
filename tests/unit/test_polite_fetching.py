@@ -882,7 +882,7 @@ class _FakeContext:
                 "url": "https://www.decodingai.com/p/test",
                 "title": "A post about agents",
                 "published_at": "2026-11-10T09:30:00+00:00",
-                "via": "rss",
+                "via": "backfill",
             }
         )
 

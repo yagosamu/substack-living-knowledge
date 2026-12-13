@@ -90,7 +90,7 @@ class Harness:
             # Deliberately different from the page title: the page is the source of truth.
             "title": "durable agents (as titled in the feed)",
             "published_at": "2026-11-09T08:00:00+00:00",
-            "via": "rss",
+            "via": "backfill",
         }
         event.update(overrides)
         return event

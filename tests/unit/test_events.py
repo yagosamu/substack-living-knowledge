@@ -27,7 +27,7 @@ def test_article_discovered_accepts_a_well_formed_payload() -> None:
             "url": "https://www.example.com/p/durable-agents",
             "title": "Durable Agents in Practice",
             "published_at": "2026-11-09T08:00:00+00:00",
-            "via": "rss",
+            "via": "backfill",
         }
     )
 
@@ -35,7 +35,7 @@ def test_article_discovered_accepts_a_well_formed_payload() -> None:
     assert event.publication_id == 7
     assert str(event.url) == "https://www.example.com/p/durable-agents"
     assert event.published_at == datetime(2026, 11, 9, 8, 0, tzinfo=UTC)
-    assert event.via == "rss"
+    assert event.via == "backfill"
 
 
 @pytest.mark.parametrize(
@@ -44,10 +44,18 @@ def test_article_discovered_accepts_a_well_formed_payload() -> None:
         {"url": None},
         {"url": "ftp://www.example.com/p/durable-agents"},
         {"via": "carrier-pigeon"},
+        {"via": "rss"},
         {"published_at": "last tuesday"},
         {"publication_id": 0},
     ],
-    ids=["missing-url", "bad-scheme", "unknown-via", "bad-date", "bad-publication-id"],
+    ids=[
+        "missing-url",
+        "bad-scheme",
+        "unknown-via",
+        "retired-rss-via",
+        "bad-date",
+        "bad-publication-id",
+    ],
 )
 def test_article_discovered_rejects_invalid_payloads(broken: dict[str, object]) -> None:
     payload: dict[str, object] = {
@@ -56,7 +64,7 @@ def test_article_discovered_rejects_invalid_payloads(broken: dict[str, object]) 
         "url": "https://www.example.com/p/durable-agents",
         "title": "Durable Agents in Practice",
         "published_at": "2026-11-09T08:00:00+00:00",
-        "via": "rss",
+        "via": "backfill",
     }
     payload.update(broken)
 

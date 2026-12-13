@@ -1,4 +1,4 @@
-"""The six-step durable pipeline that registers a publication and fans out discovery."""
+"""The six-step durable backfill that registers a publication and announces its new articles."""
 
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ async def _select_new(
             for entry in entries
             if (candidate := _candidate(entry, slug, publications)) is not None
         ]
-    )[: settings.discovery_limit]
+    )
     async with session_factory() as session:
         stored = set(
             (
@@ -211,7 +211,7 @@ async def _record_job(
             text(
                 """
                 INSERT INTO jobs (event_id, kind, status, total, publication_id)
-                VALUES (:event_id, 'discovery', 'pending', :total, :publication_id)
+                VALUES (:event_id, 'backfill', 'pending', :total, :publication_id)
                 ON CONFLICT (event_id) DO UPDATE SET
                     kind = EXCLUDED.kind,
                     total = EXCLUDED.total,
@@ -240,14 +240,15 @@ async def _emit_discovered(
                     "url": entry["url"],
                     "title": entry["title"],
                     "published_at": entry["published_at"],
-                    "via": "rss",
+                    "via": "backfill",
                 }
             )
         except ValidationError as exc:
             raise PermanentError(f"unusable feed entry: {exc}") from exc
         events.append((ARTICLE_DISCOVERED, announcement.model_dump(mode="json")))
-    if events:
-        await send_events(events)
+    size = settings.backfill_batch_size
+    for start in range(0, len(events), size):
+        await send_events(events[start : start + size])
     return len(events)
 
 
@@ -258,7 +259,7 @@ async def add_publication(
     *,
     event_id: str,
 ) -> dict[str, int]:
-    """Register one publication and announce its newest unseen articles, durably."""
+    """Register one publication and announce every feed entry not yet stored, durably."""
     added = validate_event(event)
     feed_url = str(added.feed_url)
     choice = await runner.run(
@@ -276,14 +277,12 @@ async def add_publication(
             entries, choice["slug"], ports.publications, ports.session_factory, publication_id
         ),
     )
-    total = await runner.run(
+    await runner.run(
         "record-job",
-        lambda: _record_job(
-            ports.session_factory, event_id, publication_id, len(selection["considered"])
-        ),
+        lambda: _record_job(ports.session_factory, event_id, publication_id, len(selection["new"])),
     )
     emitted = await runner.run(
         "emit-discovered",
         lambda: _emit_discovered(selection["new"], publication_id, ports.send_events),
     )
-    return {"considered": total, "emitted": emitted}
+    return {"considered": len(selection["considered"]), "emitted": emitted}
